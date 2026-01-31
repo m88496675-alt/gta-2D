@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Mini GTA 2D</title>
+<style>
+body{margin:0;background:#111;overflow:hidden}
+canvas{display:block;background:#2f2f2f}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<audio id="shot" src="https://cdn.pixabay.com/audio/2022/03/15/audio_115b9b7e2c.mp3"></audio>
+<audio id="boom" src="https://cdn.pixabay.com/audio/2022/03/10/audio_5c1d7c3f33.mp3"></audio>
+
+<script>
+const c=document.getElementById("c"),ctx=c.getContext("2d");
+c.width=innerWidth;c.height=innerHeight;
+
+const keys={};
+onkeydown=e=>keys[e.key]=true;
+onkeyup=e=>keys[e.key]=false;
+
+const sndShot=document.getElementById("shot");
+const sndBoom=document.getElementById("boom");
+
+// ---------- PLAYER ----------
+let player={
+ x:2000,y:2000,a:0,s:0,
+ hp:100,stars:0,money:5000,
+ weapon:1,inCar:true
+};
+
+// ---------- MAP ----------
+const zones=[
+ {x:0,y:0,w:2000,h:2000,c:"#444"},
+ {x:2000,y:0,w:2000,h:2000,c:"#3b6"},
+ {x:0,y:2000,w:2000,h:2000,c:"#caa"},
+ {x:2000,y:2000,w:2000,h:2000,c:"#555"}
+];
+
+const buildings=[];
+for(let i=0;i<60;i++){
+ buildings.push({
+  x:Math.random()*4000,
+  y:Math.random()*4000,
+  w:80+Math.random()*120,
+  h:80+Math.random()*200
+ });
+}
+
+// ---------- ENTITIES ----------
+const traffic=[],police=[],npcs=[],bullets=[],explosions=[],heli=[];
+
+// ---------- PROPERTIES ----------
+const properties=[
+ {x:600,y:600,price:5000,owned:false,income:20},
+ {x:2600,y:800,price:12000,owned:false,income:50},
+ {x:3300,y:2700,price:30000,owned:false,income:120}
+];
+
+// ---------- WEAPONS ----------
+const weapons={
+ 1:{r:40,d:20},
+ 2:{r:80,d:40},
+ 3:{r:120,d:70},
+ 4:{r:160,d:100},
+ 5:{r:220,d:150}
+};
+
+// ---------- SPAWN ----------
+for(let i=0;i<40;i++){
+ traffic.push({x:Math.random()*4000,y:Math.random()*4000,a:Math.random()*6.28,s:1.5,hp:40});
+}
+for(let i=0;i<60;i++){
+ npcs.push({x:Math.random()*4000,y:Math.random()*4000,d:Math.random()*6.28});
+}
+
+// ---------- SAVE ----------
+function save(){
+ localStorage.setItem("miniGTA",JSON.stringify({player,properties}));
+}
+function load(){
+ const d=localStorage.getItem("miniGTA");
+ if(d){
+  const s=JSON.parse(d);
+  player=s.player;
+  s.properties.forEach((p,i)=>properties[i].owned=p.owned);
+ }
+}
+load();
+
+// ---------- UPDATE ----------
+function update(){
+ // MOVE
+ if(player.inCar){
+  if(keys["ArrowUp"])player.s+=0.2;
+  if(keys["ArrowDown"])player.s-=0.2;
+  if(keys["ArrowLeft"])player.a-=0.05;
+  if(keys["ArrowRight"])player.a+=0.05;
+  player.s*=0.95;
+  player.x+=Math.cos(player.a)*player.s;
+  player.y+=Math.sin(player.a)*player.s;
+ }
+
+ // SHOOT
+ if(keys[" "]){
+  bullets.push({x:player.x,y:player.y});
+  sndShot.currentTime=0;sndShot.play();
+  keys[" "]=false;
+ }
+
+ bullets.forEach(b=>{
+  const w=weapons[player.weapon];
+  traffic.forEach(t=>{
+   if(Math.hypot(t.x-b.x,t.y-b.y)<w.r){
+    t.hp-=w.d;
+    explosions.push({x:b.x,y:b.y,r:0});
+    sndBoom.currentTime=0;sndBoom.play();
+   }
+  });
+ });
+
+ // TRAFFIC
+ traffic.forEach(t=>{
+  t.x+=Math.cos(t.a)*t.s;
+  t.y+=Math.sin(t.a)*t.s;
+  if(Math.hypot(t.x-player.x,t.y-player.y)<20){
+   player.hp-=1;
+   t.hp-=10;
+   player.stars+=0.2;
+  }
+  if(t.hp<=0){
+   explosions.push({x:t.x,y:t.y,r:0});
+   t.x=Math.random()*4000;t.y=Math.random()*4000;t.hp=40;
+  }
+ });
+
+ // NPCs
+ npcs.forEach(n=>{
+  n.x+=Math.cos(n.d)*0.5;
+  n.y+=Math.sin(n.d)*0.5;
+  if(Math.random()<0.01)n.d=Math.random()*6.28;
+ });
+
+ // POLICE
+ if(player.stars>0 && police.length<player.stars*2){
+  police.push({x:player.x+300,y:player.y+300});
+ }
+ police.forEach(p=>{
+  const a=Math.atan2(player.y-p.y,player.x-p.x);
+  p.x+=Math.cos(a)*2;
+  p.y+=Math.sin(a)*2;
+  if(Math.hypot(p.x-player.x,p.y-player.y)<18){
+   player.hp-=0.4;
+   if(player.s<0.5){
+    player.stars=0;
+    police.length=0;
+   }
+  }
+ });
+
+ // HELI
+ if(player.stars>=4 && heli.length<1){
+  heli.push({x:player.x+500,y:player.y+500});
+ }
+ heli.forEach(h=>{
+  const a=Math.atan2(player.y-h.y,player.x-h.x);
+  h.x+=Math.cos(a)*3;
+  h.y+=Math.sin(a)*3;
+  player.hp-=0.1;
+ });
+
+ // PROPERTIES INCOME
+ properties.forEach(p=>{
+  if(p.owned)player.money+=p.income*0.001;
+ });
+
+ // BUY
+ if(keys["b"]){
+  properties.forEach(p=>{
+   if(!p.owned && Math.hypot(player.x-p.x,player.y-p.y)<40 && player.money>=p.price){
+    player.money-=p.price;
+    p.owned=true;
+   }
+  });
+  keys["b"]=false;
+ }
+
+ // WEAPON SWITCH
+ for(let i=1;i<=5;i++) if(keys[i]) player.weapon=i;
+
+ // SAVE
+ if(keys["p"]){save();keys["p"]=false;}
+
+ // DEATH
+ if(player.hp<=0){
+  explosions.push({x:player.x,y:player.y,r:0});
+  sndBoom.play();
+  setTimeout(()=>location.reload(),2000);
+ }
+}
+
+// ---------- DRAW ----------
+function car(x,y,a,col){
+ ctx.save();
+ ctx.translate(x,y);
+ ctx.rotate(a);
+ ctx.fillStyle=col;
+ ctx.fillRect(-10,-6,20,12);
+ ctx.restore();
+}
+
+function draw(){
+ ctx.clearRect(0,0,c.width,c.height);
+ ctx.save();
+ ctx.translate(c.width/2-player.x,c.height/2-player.y);
+
+ zones.forEach(z=>{
+  ctx.fillStyle=z.c;
+  ctx.fillRect(z.x,z.y,z.w,z.h);
+ });
+
+ buildings.forEach(b=>{
+  ctx.fillStyle="#222";
+  ctx.fillRect(b.x,b.y,b.w,b.h);
+ });
+
+ properties.forEach(p=>{
+  ctx.fillStyle=p.owned?"#0f0":"#ff0";
+  ctx.fillRect(p.x-10,p.y-10,20,20);
+ });
+
+ traffic.forEach(t=>car(t.x,t.y,t.a,"#888"));
+ police.forEach(p=>car(p.x,p.y,0,"#00f"));
+ heli.forEach(h=>{
+  ctx.fillStyle="#000";
+  ctx.beginPath();
+  ctx.arc(h.x,h.y,12,0,6.28);
+  ctx.fill();
+ });
+ npcs.forEach(n=>{
+  ctx.fillStyle="orange";
+  ctx.fillRect(n.x-3,n.y-3,6,6);
+ });
+
+ explosions.forEach(e=>{
+  ctx.strokeStyle="red";
+  ctx.beginPath();
+  ctx.arc(e.x,e.y,e.r+=3,0,6.28);
+  ctx.stroke();
+ });
+
+ car(player.x,player.y,player.a,"lime");
+ ctx.restore();
+
+ ctx.fillStyle="#fff";
+ ctx.fillText("Vida: "+Math.floor(player.hp),20,30);
+ ctx.fillText("Estrellas: "+Math.floor(player.stars),20,50);
+ ctx.fillText("Dinero: $"+Math.floor(player.money),20,70);
+ ctx.fillText("Arma: "+player.weapon,20,90);
+}
+
+function loop(){
+ update();
+ draw();
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
